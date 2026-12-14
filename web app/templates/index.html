@@ -9,8 +9,40 @@
 </head>
 <body>
   <header>
-    <h1>Test Reports</h1>
-    <p class="notice">không phải team test thì cút</p>
+
+    <div class="header-logos">
+      <img id="headerPic" src="{{ url_for('static', filename='images/pic1.png') }}" alt="">
+    </div>
+    <script>
+      // One picture at a time; it changes every 30 minutes and then starts again from the first.
+      // The picture is chosen from the clock, so every PC shows the same one.
+      (function () {
+        const PICS = [
+          {{ url_for('static', filename='images/pic1.png') | tojson }},
+          {{ url_for('static', filename='images/pic2.png') | tojson }},
+          {{ url_for('static', filename='images/pic3.png') | tojson }},
+          {{ url_for('static', filename='images/pic4.png') | tojson }}
+        ];
+        const STEP = 30 * 60 * 1000;                       // 30 minutes
+        const img = document.getElementById("headerPic");
+        PICS.forEach(src => { new Image().src = src; });   // load them in advance
+
+        function current() { return PICS[Math.floor(Date.now() / STEP) % PICS.length]; }
+        function show(src) {
+          if (img.getAttribute("src") === src) return;
+          img.style.opacity = 0;                           // fade out, swap, fade in
+          setTimeout(() => { img.src = src; img.style.opacity = 1; }, 500);
+        }
+        img.src = current();
+        function schedule() {                              // wake up exactly at the next 30-minute mark
+          setTimeout(() => { show(current()); schedule(); }, STEP - (Date.now() % STEP) + 50);
+        }
+        schedule();
+      })();
+    </script>
+
+    <h1>Test Web App</h1>
+    <p class="notice">contact TE to help web issue</p>
     <p>Table <code>test_reports</code> &middot; {{ overall }} records in total</p>
   </header>
 
@@ -26,19 +58,27 @@
 
         <div class="account">
           {% if master %}
-          <span class="who">Master: <strong>{{ master.display_name or master.username }}</strong></span>
+          <span class="who">{{ 'Supreme' if master.role == 'supreme' else 'Master' }}: <strong>{{ master.display_name or master.username }}</strong></span>
           <form method="post" action="{{ url_for('logout', token=token) }}">
             <button type="submit" class="btn btn-light btn-sm">Log out</button>
           </form>
           {% else %}
           <span class="who">View only</span>
           <a class="btn btn-light btn-sm" href="{{ url_for('login', token=token, view=view) }}">Master login</a>
+          <a class="btn btn-light btn-sm" href="{{ url_for('login', token=token, view=view, kind='supreme') }}">Supreme login</a>
           {% endif %}
         </div>
       </nav>
 
+      {% if view != 'shift' %}
+      <form class="filters {{ 'no-result' if view != 'table' else '' }}" method="get" action="{{ url_for('index') }}">
+
       <form class="filters {{ 'no-result' if view != 'table' else '' }}" method="get" action="{{ url_for('index') }}">
         <input type="hidden" name="token" value="{{ token }}">
+        {% if auto_dates %}
+        <input type="hidden" name="auto_from" value="{{ values.date_from }}">
+        <input type="hidden" name="auto_to" value="{{ values.date_to }}">
+        {% endif %}
         <input type="hidden" name="view" value="{{ view }}">
 
         <label>PO number
@@ -52,22 +92,49 @@
         </label>
         {% if view == 'table' %}
         <label>Result
-          <select name="result">
-            <option value="">All results</option>
-            {% for r in results %}
-            <option value="{{ r }}" {{ 'selected' if values.result == r else '' }}>{{ r }}</option>
-            {% endfor %}
-          </select>
+          <div class="result-wrap">
+            <select name="result" id="resultSelect">
+              <option value="">All results</option>
+              {% for r in results %}
+              <option value="{{ r }}" {{ 'selected' if values.result == r else '' }}>{{ r }}</option>
+              {% endfor %}
+            </select>
+            <!-- <span class="quick-result">
+              <span class="qbox"><input type="checkbox" id="qPass" {{ 'checked' if values.result == 'PASS' else '' }}> PASS</span>
+              <span class="qbox"><input type="checkbox" id="qFail" {{ 'checked' if values.result == 'FAIL' else '' }}> FAIL</span>
+            </span> -->
+          </div>
         </label>
         {% endif %}
+
+        <label>From (date &amp; time)
+          <input type="datetime-local" name="date_from" value="{{ values.date_from }}">
+        </label>
+        <label>To (date &amp; time)
+          <input type="datetime-local" name="date_to" value="{{ values.date_to }}">
+        </label>
 
         <div class="actions">
           <button type="submit" class="btn">Search</button>
           <a class="btn btn-light" href="{{ url_for('index', token=token, view=view) }}">Clear</a>
+          <button type="button" class="btn btn-light" id="allDates" title="Remove the date range">All dates</button>
         </div>
       </form>
+      <script>
+        // "All dates": empty both date boxes and search again (other filters stay)
+        document.getElementById("allDates").addEventListener("click", function () {
+          const f = this.form;
+          f.elements["date_from"].value = "";
+          f.elements["date_to"].value = "";
+          f.submit();
+        });
+      </script>
+      {% endif %}
 
-      {% if view == 'graph' %}
+      {% if view == 'shift' %}
+      {% include 'shift_view.html' %}
+      {% elif view == 'graph' %}
+
       <!-- ===== Graph mode ===== -->
       {% set top = [stats.total, 1] | max %}
 
@@ -118,7 +185,7 @@
 
       {% else %}
       <!-- ===== Table mode (default) ===== -->
-      {% set labels = {'ate_check': 'ATE check', 'note': 'Note'} %}
+      {% set labels = {'ate_check': 'ATE check', 'history': 'Modify history', 'history_by': 'Modified by', 'note': 'Note'} %}
       <div class="colpicker">
         <span class="colpicker-title">Columns:</span>
         {% for c in columns %}
@@ -134,12 +201,31 @@
         Showing {{ rows|length }} of {{ total }} matching reports
         {% if total != overall %}(filtered from {{ overall }}){% endif %}
         &middot; page {{ page }} / {{ pages }}
+        {% if values.date_from or values.date_to %}
+        <br><span class="date-note">Date and Time range is on: reports without a test time are not shown. Press "All dates" to see everything.</span>
+        {% endif %}
       </div>
+
+      <!-- Export: tick reports, then export the columns ticked in COLUMNS -->
+      <div class="exportbar">
+        <span id="selCount" class="sel-count">0 selected</span>
+        <button type="button" class="btn btn-sm" id="expXlsx" disabled>Export Excel</button>
+        <button type="button" class="btn btn-light btn-sm" id="expCsv" disabled>Export CSV</button>
+        <button type="button" class="btn btn-light btn-sm" id="selClear" disabled>Clear selection</button>
+        <span class="exp-hint">Tick the reports you want. The file has the columns ticked in COLUMNS.</span>
+      </div>
+      <form id="exportForm" method="post" action="{{ url_for('export', token=token) }}" hidden>
+        <input type="hidden" name="ids" id="expIds">
+        <input type="hidden" name="cols" id="expCols">
+        <input type="hidden" name="fmt" id="expFmt">
+      </form>
 
       <div class="table-wrap">
         <table>
           <thead>
             <tr>
+              <th class="selcol"><input type="checkbox" id="selPage" title="Select every report on this page"></th>
+              <th class="rownum">No.</th>
               {% for c in columns %}
               <th data-col="{{ c }}" class="{{ '' if c in default_cols else 'col-off' }}">{{ labels.get(c, c) }}</th>
               {% endfor %}
@@ -148,6 +234,8 @@
           <tbody>
             {% for row in rows %}
             <tr>
+              <td class="selcol"><input type="checkbox" class="selbox" data-id="{{ row['id'] }}"></td>
+              <td class="rownum">{{ (page - 1) * page_size + loop.index }}</td>
               {% for c in columns %}
                 {% if c == 'ate_check' %}
                 {% set a = ate.get(row['id']) %}
@@ -157,6 +245,14 @@
                          {{ 'checked' if a else '' }}
                          title="{{ tip }}{{ '' if can_edit else ' (log in as master to change)' }}">
                 </td>
+                {% elif c == 'history' %}
+                {% set h = history.get(row['id']) %}
+                <td data-col="history" class="hist-cell {{ '' if c in default_cols else 'col-off' }}"
+                    title="{{ h.title if h else '' }}">{{ h.text if h else '' }}</td>
+                {% elif c == 'history_by' %}
+                {% set h = history.get(row['id']) %}
+                <td data-col="history_by" class="hist-cell hist-by {{ '' if c in default_cols else 'col-off' }}"
+                    title="{{ h.title if h else '' }}">{{ h.by if h else '' }}</td>
                 {% elif c == 'note' %}
                 {% set n = notes.get(row['id']) %}
                 <td data-col="note" class="note-cell {{ '' if c in default_cols else 'col-off' }}"
@@ -175,11 +271,35 @@
               {% endfor %}
             </tr>
             {% else %}
-            <tr><td class="empty" colspan="{{ columns|length or 1 }}">No reports match these filters.</td></tr>
+            <tr><td class="empty" colspan="{{ columns|length + 2 }}">No reports match these filters.</td></tr>
             {% endfor %}
           </tbody>
         </table>
       </div>
+
+      <!-- <script>
+        // Quick PASS / FAIL tick boxes next to the Result dropdown
+        (function () {
+          const sel = document.getElementById("resultSelect");
+          const qp = document.getElementById("qPass");
+          const qf = document.getElementById("qFail");
+          if (!sel || !qp || !qf) return;
+
+          function pick(box, other, value) {
+            other.checked = false;
+            sel.value = box.checked ? value : "";
+            sel.form.submit();
+          }
+          qp.addEventListener("change", () => pick(qp, qf, "PASS"));
+          qf.addEventListener("change", () => pick(qf, qp, "FAIL"));
+
+          // Choosing from the dropdown keeps the boxes in sync
+          sel.addEventListener("change", () => {
+            qp.checked = sel.value === "PASS";
+            qf.checked = sel.value === "FAIL";
+          });
+        })();
+      </script> -->
 
       <script>
         (function () {
@@ -212,38 +332,182 @@
       </script>
 
       <script>
-        // ATE check: save each tick/untick to the server (masters only)
+        // Export: the ticked reports are remembered across pages and searches (while this tab stays open)
+        (function () {
+          const KEY = "selectedReports", MAX = 20000;
+          const $ = id => document.getElementById(id);
+          const sel = new Set();
+          try { (JSON.parse(sessionStorage.getItem(KEY)) || []).forEach(i => sel.add(String(i))); } catch (e) {}
+
+          const boxes = Array.from(document.querySelectorAll(".selbox"));
+          const head = $("selPage"), count = $("selCount");
+          const buttons = [$("expXlsx"), $("expCsv"), $("selClear")];
+
+          function save() { try { sessionStorage.setItem(KEY, JSON.stringify([...sel])); } catch (e) {} }
+          function refresh() {
+            boxes.forEach(b => {
+              b.checked = sel.has(b.dataset.id);
+              b.closest("tr").classList.toggle("row-sel", b.checked);
+            });
+            head.checked = boxes.length > 0 && boxes.every(b => b.checked);
+            count.textContent = sel.size + " selected";
+            buttons.forEach(b => b.disabled = sel.size === 0);
+          }
+
+          boxes.forEach(b => b.addEventListener("change", () => {
+            if (b.checked) sel.add(b.dataset.id); else sel.delete(b.dataset.id);
+            save(); refresh();
+          }));
+          head.addEventListener("change", () => {
+            boxes.forEach(b => { if (head.checked) sel.add(b.dataset.id); else sel.delete(b.dataset.id); });
+            save(); refresh();
+          });
+          $("selClear").addEventListener("click", () => { sel.clear(); save(); refresh(); });
+
+          function exportAs(fmt) {
+            if (!sel.size) return;
+            if (sel.size > MAX) { alert("Too many reports selected (max " + MAX + ")."); return; }
+            // the columns ticked in COLUMNS, in page order
+            const cols = Array.from(document.querySelectorAll(".colcheck")).filter(c => c.checked).map(c => c.value);
+            if (!cols.length) { alert("Tick at least one column in COLUMNS."); return; }
+            $("expIds").value = [...sel].join(",");
+            $("expCols").value = cols.join(",");
+            $("expFmt").value = fmt;
+            $("exportForm").submit();
+          }
+          $("expXlsx").addEventListener("click", () => exportAs("xlsx"));
+          $("expCsv").addEventListener("click", () => exportAs("csv"));
+          refresh();
+        })();
+      </script>
+
+      <!-- Confirm / permission box for the ATE check -->
+      <dialog id="ateDialog" class="dlg">
+        <form method="dialog" id="ateForm">
+          <p id="ateMsg" class="dlg-msg"></p>
+          <div id="ateCreds" hidden>
+            <input type="text" id="ateUser" placeholder="Supreme username" autocomplete="off">
+            <input type="password" id="atePass" placeholder="Supreme password" autocomplete="new-password">
+            <p id="ateErr" class="dlg-err"></p>
+          </div>
+
+        <label>From date
+          <input type="date" name="date_from" value="{{ values.date_from }}">
+        </label>
+        <label>To date
+          <input type="date" name="date_to" value="{{ values.date_to }}">
+        </label>
+
+        <div class="actions">
+          <button type="submit" class="btn">Search</button>
+          <a class="btn btn-light" href="{{ url_for('index', token=token, view=view) }}">Clear</a>
+          <button type="button" class="btn btn-light" id="allDates" title="Remove the date range">All dates</button>
+        </div>
+      </form>
+      <script>
+        // "All dates": empty both date boxes and search again (other filters stay)
+        document.getElementById("allDates").addEventListener("click", function () {
+          const f = this.form;
+          f.elements["date_from"].value = "";
+          f.elements["date_to"].value = "";
+          f.submit();
+        });
+      </script>
+        // "All dates": empty both date boxes and search again (other filters stay)
+        document.getElementById("allDates").addEventListener("click", function () {
+          const f = this.form;
+          f.elements["date_from"].value = "";
+          f.elements["date_to"].value = "";
+          f.submit();
+        });
+      </script>
+        </form>
+      </dialog>
+
+      <script>
+        // ATE check: Yes/No confirmation for every click. A box can be ticked ONCE by a
+        // master; any further change needs a supreme account (username + password).
         (function () {
           const TOKEN = {{ token | tojson }};
           const CAN_EDIT = {{ 'true' if can_edit else 'false' }};
-          document.querySelectorAll(".ate-box").forEach(box => {
-            // Viewers: the box looks normal but cannot be changed
-            box.addEventListener("click", e => { if (!CAN_EDIT) e.preventDefault(); });
+          const $ = id => document.getElementById(id);
+          const dlg = $("ateDialog"), msg = $("ateMsg"), creds = $("ateCreds"),
+                user = $("ateUser"), pass = $("atePass"), err = $("ateErr"),
+                yes = $("ateYes"), no = $("ateNo");
 
-            box.addEventListener("change", async () => {
-              const want = box.checked;
+          // Opens the box. Resolves with null (No / Esc) or {user, pass} (Yes).
+          function ask(text, withCreds, errText) {
+            return new Promise(resolve => {
+              msg.textContent = text;
+              creds.hidden = !withCreds;
+              user.required = pass.required = withCreds;
+              err.textContent = errText || "";
+              pass.value = "";
+              yes.textContent = withCreds ? "Authorize" : "Yes";
+              no.textContent = withCreds ? "Cancel" : "No";
+              dlg.returnValue = "";
+              dlg.addEventListener("close", () => {
+                const out = dlg.returnValue === "yes" ? { user: user.value.trim(), pass: pass.value } : null;
+                pass.value = "";
+                resolve(out);
+              }, { once: true });
+              dlg.showModal();
+              (withCreds ? user : no).focus();     // Enter never means Yes by accident
+            });
+          }
+
+          async function send(id, want, approver) {
+            const r = await fetch("/api/ate/" + id + "?token=" + encodeURIComponent(TOKEN), {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                checked: want,
+                approver_username: approver ? approver.user : "",
+                approver_password: approver ? approver.pass : ""
+              })
+            });
+            let d = {};
+            try { d = await r.json(); } catch (e) {}
+            return { status: r.status, d: d };
+          }
+
+          document.querySelectorAll(".ate-box").forEach(box => {
+            box.addEventListener("click", async e => {
+              e.preventDefault();                   // the box only changes after the server says yes
+              if (!CAN_EDIT || box.disabled) return;
+              // During a click the browser has already flipped the box, so box.checked IS the new wish
+              const want = box.checked, id = box.dataset.id;
+
+              const ok = await ask(want ? "Mark report #" + id + " as verified by ATE?"
+                                        : "Remove the ATE verification of report #" + id + "?", false);
+              if (!ok) return;
+
               box.disabled = true;
               try {
-                const r = await fetch("/api/ate/" + box.dataset.id + "?token=" + encodeURIComponent(TOKEN), {
-                  method: "POST",
-                  headers: { "Content-Type": "application/json" },
-                  body: JSON.stringify({ checked: want })
-                });
-                if (r.status === 401) {
-                  box.checked = !want;
+                let res = await send(id, want, null);
+                while (res.status === 403 && res.d.need_supreme) {
+                  const cred = await ask("This box was already changed once. Changing it again needs permission from a supreme account.",
+                                         true, res.d.error || "");
+                  if (!cred) return;
+                  res = await send(id, want, cred);
+                }
+                if (res.status === 401) {
                   alert("Your master login has expired. Please log in again.");
                   location.reload();
                   return;
                 }
-                if (!r.ok) throw new Error("HTTP " + r.status);
-                const d = await r.json();
-                box.checked = d.checked;
-                box.title = d.checked
-                  ? "Verified " + d.checked_at + (d.checked_by ? " by " + d.checked_by : "")
+                if (!res.d.ok) throw new Error(res.d.error || ("HTTP " + res.status));
+                box.checked = res.d.checked;
+                box.title = res.d.checked
+                  ? "Verified " + res.d.checked_at + (res.d.checked_by ? " by " + res.d.checked_by : "")
                   : "Not verified";
+                const tr = box.closest("tr");                                  // live "Modify history" update
+                [[".hist-cell:not(.hist-by)", res.d.history_text], [".hist-by", res.d.history_by]].forEach(([sel, txt]) => {
+                  const hc = tr.querySelector(sel);
+                  if (hc) { hc.textContent = txt || ""; hc.title = res.d.history_title || ""; }
+                });
               } catch (e) {
-                box.checked = !want;               // undo: it was not saved
-                alert("Could not save the ATE check (" + e.message + "). Please try again.");
+                alert("Could not save the ATE check (" + e.message + ").");
               } finally {
                 box.disabled = false;
               }

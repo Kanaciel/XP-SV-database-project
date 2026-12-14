@@ -148,3 +148,19 @@ def delete_account(username):
         con.close()
 
         
+
+
+ROLES = ("master", "supreme")
+
+
+def set_role(username, role):
+    if role not in ROLES:
+        raise ValueError("Role must be one of: " + ", ".join(ROLES))
+    con = _connect()
+    try:
+        with con:
+            cur = con.execute("UPDATE accounts SET role = ? WHERE username = ?",
+                              (role, username.strip()))
+        return cur.rowcount > 0
+    finally:
+        con.close()

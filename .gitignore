@@ -7,10 +7,10 @@
 
 # # Local data: databases hold production test results and (encrypted)
 # # share passwords. Never commit them.
-# *.db
-# *.db-wal
-# *.db-shm
-# *.db-journal
+*.db
+*.db-wal
+*.db-shm
+*.db-journal
 
 # # Logs
 # logs/

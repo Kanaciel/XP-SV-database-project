@@ -1,26 +1,29 @@
-
 <!doctype html>
 <html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Master login</title>
+  <title>{{ 'Supreme' if kind == 'supreme' else 'Master' }} login</title>
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 </head>
 <body>
   <header>
     <h1>Test Reports</h1>
-    <p>Master login</p>
+    <p>{{ 'Supreme' if kind == 'supreme' else 'Master' }} login</p>
   </header>
 
   <main class="login-wrap">
     <div class="card login-card">
-      <h2>Log in</h2>
+      <h2>{{ 'Supreme log in' if kind == 'supreme' else 'Log in' }}</h2>
+      {% if kind == 'supreme' %}
+      <p class="login-help">For supreme accounts only. A supreme account can change the ATE check at any time.</p>
+      {% else %}
       <p class="login-help">Only master accounts can tick the ATE check. Without logging in you can still view and search.</p>
+      {% endif %}
 
       {% if error %}<div class="login-error">{{ error }}</div>{% endif %}
 
-      <form method="post" action="{{ url_for('login', token=token, view=view) }}">
+      <form method="post" action="{{ url_for('login', token=token, view=view, kind=kind) }}">
         <label>Username
           <input type="text" name="username" autocomplete="username" autofocus required>
         </label>
@@ -34,4 +37,3 @@
   </main>
 </body>
 </html>
-
